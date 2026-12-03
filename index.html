@@ -957,7 +957,7 @@ const NM_FIELD={ // 분야별 색·머리글·해시태그
   '세계':{c:'#B39DFF',head:'오늘의 세계',tags:['#국제뉴스','#세계뉴스','#해외뉴스','#오늘의뉴스','#이슈메이커']},
   '과학':{c:'#64FFDA',head:'과학·IT',tags:['#과학','#IT뉴스','#테크','#오늘의뉴스','#이슈메이커']}};
 const NM_SKIP=/^(반가운|혹시|안녕|여러분|오늘은 |오늘도 |자,)|(보셨나요|어떠신가요|어떻게 보셨|생각하시나요|궁금하시죠|기대해 주세요|기대됩니다)[.!?]?$|\?$/;
-function nmTitle(t){t=cleanTitle(safeText(t||''));return t.replace(/^\s*[\[【(]\s*(단독|속보|종합|포토|영상|화보|SC리뷰|인터뷰|이슈|공식)[^\]】)]*[\]】)]\s*/,'').trim();}
+function nmTitle(t){t=cleanTitle(safeText(t||''));return t.replace(/^(\s*[\[【][^\]】]{1,15}[\]】]\s*)+/,'').replace(/\s*[\[【][^\]】]{1,15}[\]】]\s*$/,'').trim();} // 앞뒤 [사진]·[겨울엔 이거지]·[핫피플] 같은 꼬리표 빼기
 function nmFits(x,txt,maxW,min,maxLines){x.font='800 '+min+'px "Malgun Gothic","맑은 고딕",sans-serif';return nmWrapK(x,txt,maxW).length<=maxLines;}
 function nmPickCopy(item,x,maxW){ // 1장 제목 / 2장 첫 사실 / 3장 끝 사실 — 인사말·질문 빼고, 칸에 다 들어가는 문장 우선
   const manual=($('cardCopy')&&$('cardCopy').value||'').replace(/\s+$/,'').split('\n').map(t=>t.trim()); // 빈 줄 = 그 장은 자동
