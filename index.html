@@ -994,7 +994,8 @@ function renderCardSetCanva(item,bgImg,bgMeta,bgs){
     x.fillText(FD.head+' | @densing703',L+hw+56,88);
     x.textAlign='right';x.font='700 28px '+F;x.fillText(date+'  '+(i+1)+'/3',W-L,88);x.textAlign='left';x.shadowBlur=0;
     // 아래 글자
-    const fit=nmFitText(x,txt,W-2*L,i===0?112:96,i===0?66:60,i===0?3:4),lh=Math.round(fit.size*1.2);
+    let fit=nmFitText(x,txt,W-2*L,i===0?112:96,i===0?66:60,i===0?3:4);if(i===0&&/…$/.test(fit.lines[fit.lines.length-1]))fit=nmFitText(x,txt,W-2*L,64,58,4); // 긴 제목은 표지 4줄
+    const lh=Math.round(fit.size*1.2);
     let bottom=H-58;
     const cr=meta?('사진='+(meta.artist||'').replace(/<[^>]+>/g,'').slice(0,40)+(meta.license?' ('+meta.license+')':'')+' / Wikimedia Commons'):'';
     if(cr){x.fillStyle='rgba(255,255,255,.62)';x.font='600 24px '+F;x.fillText(cr.slice(0,70),L+4,bottom);bottom-=56;}
