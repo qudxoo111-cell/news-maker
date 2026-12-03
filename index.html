@@ -849,7 +849,8 @@ async function nmSearchBig(q,n){const out=[],seen=new Set();
 function nmRank(list){ // 선명(짧은 변 큰 것)·세로 사진 우선
   const sc=m=>Math.min(m.ow||0,m.oh||0)*((m.oh||0)>=(m.ow||0)?1.15:1)*(Math.min(m.ow||0,m.oh||0)>=800?1:0.5);
   return list.slice().sort((a,b)=>sc(b)-sc(a));}
-async function nmLoadMeta(m){const d=await toBase64(m.thumb);const img=await loadImageFromDataUrl(d.base64);return {img,meta:m};}
+function nmCleanArtist(a){return String(a||'').replace(/\s*(This photo|This image|Photo taken|Photographed|Taken with).*$/i,'').replace(/\s+/g,' ').trim().slice(0,40)||'저작자 미상';}
+async function nmLoadMeta(m){m.artist=nmCleanArtist(m.artist);const d=await toBase64(m.thumb);const img=await loadImageFromDataUrl(d.base64);return {img,meta:m};}
 async function fetchCardBackgrounds(item,count=3){
   if(!$('cardUsePhoto').checked) return [];
   const lines=(($('cardPhotos')&&$('cardPhotos').value)||'').split('\n').map(t=>t.trim()).filter(Boolean);
@@ -956,7 +957,7 @@ const NM_SKIP=/^(반가운|혹시|안녕|여러분|오늘은 |오늘도 |자,)|(
 function nmTitle(t){t=cleanTitle(safeText(t||''));return t.replace(/^\s*[\[【(]\s*(단독|속보|종합|포토|영상|화보|SC리뷰|인터뷰|이슈|공식)[^\]】)]*[\]】)]\s*/,'').trim();}
 function nmFits(x,txt,maxW,min,maxLines){x.font='800 '+min+'px "Malgun Gothic","맑은 고딕",sans-serif';return nmWrapK(x,txt,maxW).length<=maxLines;}
 function nmPickCopy(item,x,maxW){ // 1장 제목 / 2장 첫 사실 / 3장 끝 사실 — 인사말·질문 빼고, 칸에 다 들어가는 문장 우선
-  const manual=($('cardCopy')&&$('cardCopy').value||'').split('\n').map(t=>t.trim()).filter(Boolean);
+  const manual=($('cardCopy')&&$('cardCopy').value||'').replace(/\s+$/,'').split('\n').map(t=>t.trim()); // 빈 줄 = 그 장은 자동
   const all=splitSentences(safeText(item.content||''));
   const facts=all.filter(t=>!NM_SKIP.test(t));const pool=facts.length?facts:all;
   const fit=t=>nmFits(x,t,maxW,60,4);
@@ -1194,7 +1195,7 @@ async function nmMakeReel(){
   const t0=performance.now();await new Promise(res=>{(function f(){const t=(performance.now()-t0)/1000;draw(Math.min(t,total));vt.requestFrame&&vt.requestFrame();t<total+0.15?setTimeout(f,31):res();})();});
   rec.stop();await done;try{src&&src.stop();}catch(e){}try{ac.close();}catch(e){}
   const ext=type.startsWith('video/mp4')?'mp4':'webm';const blob=new Blob(ch,{type:type.split(';')[0]});
-  const cap=nmCaption()+(credit?'\n🎵 음악: '+credit+' (Pixabay)':'');
+  let cap=nmCaption();if(credit){const ml='🎵 음악: '+credit+' (Pixabay)';cap=cap.includes('\n\n🔔')?cap.replace('\n\n🔔','\n'+ml+'\n\n🔔'):cap+'\n'+ml;}
   await IDB.set('igReel',{files:[{name:'reel.'+ext,blob,type:blob.type}],caption:cap,ts:Date.now()});
   $('cardStatus').textContent='릴스 완료 ('+(blob.size/1048576).toFixed(1)+'MB, '+(credit?'배경음악: '+credit:'무음')+') · 인스타 업로드용 보관 완료';btn.disabled=false;
 }
