@@ -648,8 +648,11 @@ function splitSentences(text){
     .split(/(?<=[.!?])\s+|(?<=다\.)\s+|(?<=요\.)\s+|(?<=죠\.)\s+|(?<=[!?])\s+|\s{2,}/)
     .map(s=>s.trim())
     .filter(Boolean);
+  // 따옴표 안의 ?·! 에서 잘린 문장은 다시 붙임 ("제가 24살 같다고요? 감사해요"라며 …)
+  const q=t=>(t.match(/["“”]/g)||[]).length%2===1;
+  const merged=[];for(const p of parts){if(merged.length&&q(merged[merged.length-1]))merged[merged.length-1]+=' '+p;else merged.push(p);}
   const out=[];
-  for(const p of parts){
+  for(const p of merged){
     if(p.length<=140){ out.push(p); continue; }
     let rest=p;
     while(rest.length>140){
