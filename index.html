@@ -157,14 +157,18 @@ td img{height:64px;margin-right:4px;border-radius:4px}
     <h2><span class="step">4</span>사진 위에 내용 넣기 — 카드뉴스 만들기</h2>
     <div class="row cardnews-controls">
       <label>대상 뉴스 번호 <input id="cardIndex" type="number" min="1" value="1"></label>
-      <label>스타일 <select id="cardStyle"><option value="canva" selected>뉴스 (큰 글씨·노란 태그)</option><option value="modern">모던</option><option value="magazine">매거진</option></select></label>
+      <label>스타일 <select id="cardStyle"><option value="canva" selected>뉴스 (사진 전면·큰 글씨)</option><option value="modern">모던</option><option value="magazine">매거진</option></select></label>
+      <label>분야 <select id="nmField"><option value="연예" selected>연예</option><option value="사회">사회</option><option value="시사">시사·경제</option><option value="사건">사건·사고</option><option value="세계">세계</option><option value="과학">과학·IT</option></select></label>
       <label><input type="checkbox" id="cardUsePhoto" checked> 배경 사진 사용</label>
+      <label><input type="checkbox" id="cardMulti" checked> 장마다 다른 사진</label>
+      <label><input type="checkbox" id="cardTags"> 노란 태그</label>
       <label><input type="checkbox" id="cardUseArticle" checked> 기사 본문 요약 사용</label>
     </div>
     <div class="button-row">
       <button id="makeCards" type="button">카드뉴스 3장 만들기</button>
       <button class="gray" id="downloadCards" type="button" disabled>PNG 3장 다운로드</button>
       <textarea id="cardCopy" style="min-height:74px;font-size:14px;margin:6px 0" placeholder="카드 문구 (선택) — 한 줄에 한 장, / 는 줄바꿈&#10;JYP 떠난 지효/칠레 간다&#10;비냐 델 마르/K팝 솔로 최초&#10;내년 2월 26일/칠레 무대 선다&#10;(비워두면 제목·기사 첫 문장·끝 문장으로 자동)"></textarea>
+      <textarea id="cardPhotos" style="min-height:58px;font-size:13px;margin:0 0 6px" placeholder="장별 사진 (선택) — 한 줄에 한 장: Commons 파일 이름(예: 20230719 Kim Woo-bin.jpg) 또는 검색어&#10;비워두면 기사 인물의 선명한 사진(큰 것 우선) 3장을 자동으로 골라요. PNG 파일 이름도 됩니다."></textarea>
       <span id="cardStatus" class="card-status">뉴스를 입력한 뒤 원하는 번호를 선택하고 카드뉴스를 만드세요.</span>
     </div>
     <div id="cardPreview" class="card-grid"></div>
@@ -826,13 +830,50 @@ function renderCardSet(item,bgImg,style='modern'){
   }
   return cards;
 }
-async function fetchCardBackground(item){
-  if(!$('cardUsePhoto').checked) return null;
-  const imgs=await findImages(item.q||item.title||'',1);
-  if(!imgs.length) return null;
-  const data=await toBase64(imgs[0].thumb);
-  const img=await loadImageFromDataUrl(data.base64);
-  return {img,meta:imgs[0]};
+async function fetchCardBackground(item){ // (예전 호환) 1장만
+  const r=await fetchCardBackgrounds(item,1);return r[0]||null;
+}
+const NM_W='1600'; // 카드용 사진 해상도 (예전 480px → 흐릿함)
+const nmIsFile=q=>/\.(jpe?g|png|webp|tiff?)(\s|$)/i.test(q||'');
+async function nmCommonsFile(name){ // 파일 이름으로 정확히 (PNG 허용, 라이선스만 확인)
+  name=name.replace(/^File:/i,'').trim();
+  const p=new URLSearchParams({action:'query',format:'json',origin:'*',prop:'imageinfo',iiprop:'url|extmetadata|mime|size',iiurlwidth:NM_W,titles:'File:'+name});
+  const j=await (await fetch(API+'?'+p)).json();const pg=Object.values(j.query?.pages||{})[0];const ii=pg?.imageinfo?.[0];if(!ii)return null;
+  const m=ii.extmetadata||{};const license=strip(m.LicenseShortName?.value)||'';
+  if($('freeOnly').checked&&!FREE.test(license)){log('  · '+name+' 은(는) 자유 라이선스가 아니라서 뺐어요 ('+license+')');return null;}
+  return {title:pg.title.replace(/^File:/,''),page:ii.descriptionurl,thumb:ii.thumburl||ii.url,orig:ii.url,ow:ii.width,oh:ii.height,license,licUrl:m.LicenseUrl?.value||'',artist:strip(m.Artist?.value)||'저작자 미상'};
+}
+async function nmSearchBig(q,n){const out=[],seen=new Set();
+  try{await commonsQuery({generator:'search',gsrnamespace:'6',gsrsearch:q+($('photoOnly').checked?' filetype:bitmap':''),gsrlimit:'20'},n,out,seen,NM_W);}catch(_){}
+  return out;}
+function nmRank(list){ // 선명(짧은 변 큰 것)·세로 사진 우선
+  const sc=m=>Math.min(m.ow||0,m.oh||0)*((m.oh||0)>=(m.ow||0)?1.15:1)*(Math.min(m.ow||0,m.oh||0)>=800?1:0.5);
+  return list.slice().sort((a,b)=>sc(b)-sc(a));}
+async function nmLoadMeta(m){const d=await toBase64(m.thumb);const img=await loadImageFromDataUrl(d.base64);return {img,meta:m};}
+async function fetchCardBackgrounds(item,count=3){
+  if(!$('cardUsePhoto').checked) return [];
+  const lines=(($('cardPhotos')&&$('cardPhotos').value)||'').split('\n').map(t=>t.trim()).filter(Boolean);
+  let metas=[];
+  if(lines.length){ // 직접 지정한 장별 사진
+    for(const ln of lines.slice(0,count)){let m=null;
+      try{m=nmIsFile(ln)?await nmCommonsFile(ln.match(/.+?\.(jpe?g|png|webp|tiff?)/i)[0]):(await nmSearchBig(ln,1))[0];}catch(_){}
+      if(m)metas.push(m);else log('  · 장별 사진 못 찾음: '+ln);}
+  }else{
+    const q=item.q||item.title||'';
+    const multi=!$('cardMulti')||$('cardMulti').checked;
+    if(nmIsFile(q)||!multi){ // 예전 방식(검색어 그대로 1장) — 파일명 검색어는 그 사진 하나만
+      try{const f=nmIsFile(q)?await nmCommonsFile(q.match(/.+?\.(jpe?g|png|webp|tiff?)/i)[0]):null;if(f)metas=[f];}catch(_){}
+      if(!metas.length)metas=(await nmSearchBig(q,1));
+    }else{
+      let list=[];try{list=await findImages(q,10,true,item.title);}catch(_){}
+      if(list.length){window.nmMatched=list.matched||'';}
+      if(!list.length)list=await nmSearchBig(q,6);
+      metas=nmRank(list).slice(0,count);
+    }
+  }
+  const out=[];
+  for(const m of metas){try{out.push(await nmLoadMeta(m));}catch(e){log('  · 사진 불러오기 실패: '+m.title);}}
+  return out;
 }
 function renderCardPreview(cards,item,bgMeta){
   const wrap=$('cardPreview');
@@ -845,7 +886,7 @@ function renderCardPreview(cards,item,bgMeta){
     meta.className='meta';
     meta.innerHTML='<b>'+(idx+1)+'장</b> · '+card.title.replace(/^\d+_/,'')+'<br>'+
       '제목: '+(safeText(item.title||'').slice(0,52) || '뉴스')+
-      (bgMeta ? '<br>배경 사진: '+safeText(bgMeta.title||'') : '<br>배경 사진 없음');
+      ((card.meta||bgMeta) ? '<br>배경 사진: '+safeText((card.meta||bgMeta).title||'')+((card.meta||bgMeta).ow?' ('+(card.meta||bgMeta).ow+'×'+(card.meta||bgMeta).oh+')':'') : '<br>배경 사진 없음');
     div.appendChild(meta);
     wrap.appendChild(div);
   });
@@ -872,16 +913,17 @@ $('makeCards').addEventListener('click', async()=>{
   btn.disabled=true; $('downloadCards').disabled=true;
   status.textContent='카드뉴스 생성 중...';
   try{
-    let bgMeta=null, bgImg=null;
+    let bgMeta=null, bgImg=null, bgs=[];
     if($('cardUsePhoto').checked){
-      status.textContent='배경 사진 찾는 중...';
-      const bg=await fetchCardBackground(item);
-      if(bg){ bgImg=bg.img; bgMeta=bg.meta; }
+      status.textContent='배경 사진 찾는 중... (선명한 큰 사진)';
+      window.nmMatched='';
+      bgs=await fetchCardBackgrounds(item,3);
+      if(bgs[0]){ bgImg=bgs[0].img; bgMeta=bgs[0].meta; }
     }
     status.textContent='카드뉴스 레이아웃 생성 중...';
-    generatedCards=$('cardStyle').value==='canva'?renderCardSetCanva(item,bgImg,bgMeta):renderCardSet(item,bgImg,$('cardStyle').value);
+    generatedCards=$('cardStyle').value==='canva'?renderCardSetCanva(item,bgImg,bgMeta,bgs):renderCardSet(item,bgImg,$('cardStyle').value);
     renderCardPreview(generatedCards,item,bgMeta);
-    window.nmLast={item,bgMeta,person:(item.title||'').split(/[,·\s]/)[0]};
+    window.nmLast={item,bgMeta,metas:bgs.map(b=>b.meta),field:($('nmField')&&$('nmField').value)||'연예',person:window.nmMatched||''};
     nmSaveForIG();
     $('downloadCards').disabled=false;
     status.textContent='완료! 3장 카드뉴스 미리보기가 생성되었습니다.';
@@ -903,35 +945,70 @@ function nmFitText(ctx,text,maxW,start,min,maxLines){let size=start,lines;
   for(;size>=min;size-=4){ctx.font='800 '+size+'px "Malgun Gothic","맑은 고딕",sans-serif';lines=nmWrapK(ctx,text,maxW);if(lines.length<=maxLines)return{size,lines};}
   size=min;ctx.font='800 '+size+'px "Malgun Gothic","맑은 고딕",sans-serif';lines=nmWrapK(ctx,text,maxW).slice(0,maxLines);
   const k=lines.length-1;while(lines[k].length>1&&ctx.measureText(lines[k]+'…').width>maxW)lines[k]=lines[k].slice(0,-1);lines[k]=lines[k].replace(/[\s,.]+$/,'')+'…';return{size,lines};}
-function renderCardSetCanva(item,bgImg,bgMeta){
+const NM_FIELD={ // 분야별 색·머리글·해시태그
+  '연예':{c:'#FFD400',head:'오늘의 핫이슈',tags:['#연예뉴스','#연예','#오늘의핫이슈','#핫이슈','#이슈메이커']},
+  '사회':{c:'#4FC3F7',head:'오늘의 사회',tags:['#사회뉴스','#사회','#오늘의뉴스','#뉴스','#이슈메이커','#핫이슈']},
+  '시사':{c:'#7CE0A3',head:'오늘의 시사',tags:['#시사','#경제뉴스','#오늘의뉴스','#뉴스','#이슈메이커','#핫이슈']},
+  '사건':{c:'#FF8A65',head:'사건·사고',tags:['#사건사고','#사회뉴스','#오늘의뉴스','#뉴스','#이슈메이커']},
+  '세계':{c:'#B39DFF',head:'오늘의 세계',tags:['#국제뉴스','#세계뉴스','#해외뉴스','#오늘의뉴스','#이슈메이커']},
+  '과학':{c:'#64FFDA',head:'과학·IT',tags:['#과학','#IT뉴스','#테크','#오늘의뉴스','#이슈메이커']}};
+const NM_SKIP=/^(반가운|혹시|안녕|여러분|오늘은 |오늘도 |자,)|(보셨나요|어떠신가요|어떻게 보셨|생각하시나요|궁금하시죠|기대해 주세요|기대됩니다)[.!?]?$|\?$/;
+function nmTitle(t){t=cleanTitle(safeText(t||''));return t.replace(/^\s*[\[【(]\s*(단독|속보|종합|포토|영상|화보|SC리뷰|인터뷰|이슈|공식)[^\]】)]*[\]】)]\s*/,'').trim();}
+function nmFits(x,txt,maxW,min,maxLines){x.font='800 '+min+'px "Malgun Gothic","맑은 고딕",sans-serif';return nmWrapK(x,txt,maxW).length<=maxLines;}
+function nmPickCopy(item,x,maxW){ // 1장 제목 / 2장 첫 사실 / 3장 끝 사실 — 인사말·질문 빼고, 칸에 다 들어가는 문장 우선
+  const manual=($('cardCopy')&&$('cardCopy').value||'').split('\n').map(t=>t.trim()).filter(Boolean);
+  const all=splitSentences(safeText(item.content||''));
+  const facts=all.filter(t=>!NM_SKIP.test(t));const pool=facts.length?facts:all;
+  const fit=t=>nmFits(x,t,maxW,60,4);
+  const first=pool.find(fit)||pool[0]||nmTitle(item.title);
+  const rest=pool.filter(t=>t!==first);
+  const last=rest.slice().reverse().find(fit)||rest[rest.length-1]||'';
+  return [manual[0]||nmTitle(item.title||item.q||'오늘의 핫이슈'),manual[1]||first,manual[2]||last||first];
+}
+function nmDrawCover(x,img,W,H){
+  const ir=img.width/img.height,br=W/H;let sw,sh,sx,sy;
+  if(ir>br){sh=img.height;sw=sh*br;sx=(img.width-sw)/2;sy=0}else{sw=img.width;sh=sw/br;sx=0;sy=(img.height-sh)/4}
+  x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(img,sx,sy,sw,sh,0,0,W,H);}
+function renderCardSetCanva(item,bgImg,bgMeta,bgs){
   const W=1080,H=1350,L=62,F='"Malgun Gothic","맑은 고딕",sans-serif';
-  const pieces=splitSentences(safeText(item.content||''));
-  const manual=($('cardCopy')&&$('cardCopy').value||'').split('\n').map(s=>s.trim()).filter(Boolean);
-  const texts=[manual[0]||safeText(item.title||item.q||'오늘의 핫이슈'),manual[1]||pieces[0]||safeText(item.title||''),manual[2]||(pieces.length>1?pieces[pieces.length-1]:pieces[0])||''];
-  const tags=['핫이슈','핵심','반응'];
-  const credit=bgMeta?('사진='+(bgMeta.artist||'').replace(/<[^>]+>/g,'').slice(0,40)+(bgMeta.license?' ('+bgMeta.license+')':'')):'';
+  const field=($('nmField')&&$('nmField').value)||'연예',FD=NM_FIELD[field]||NM_FIELD['연예'],AC=FD.c;
+  const showTags=$('cardTags')&&$('cardTags').checked;
+  const list=(bgs&&bgs.length)?bgs:(bgImg?[{img:bgImg,meta:bgMeta}]:[]);
+  const probe=createCanvas().getContext('2d');
+  const texts=nmPickCopy(item,probe,W-2*L);
+  const tagWords=['핫이슈','핵심','반응'];
+  const d=new Date(Date.now()+9*3600e3),date=(d.getUTCMonth()+1)+'.'+String(d.getUTCDate()).padStart(2,'0');
   return texts.map((txt,i)=>{
     const c=createCanvas(),x=c.getContext('2d');x.textBaseline='alphabetic';
-    x.fillStyle='#1b1b1f';x.fillRect(0,0,W,H);
-    if(bgImg){const ir=bgImg.width/bgImg.height,br=W/H;let sw,sh,sx,sy;
-      if(ir>br){sh=bgImg.height;sw=sh*br;sx=(bgImg.width-sw)/2;sy=0}else{sw=bgImg.width;sh=sw/br;sx=0;sy=(bgImg.height-sh)/4}
-      x.drawImage(bgImg,sx,sy,sw,sh,0,0,W,H);}
-    let g=x.createLinearGradient(0,0,0,220);g.addColorStop(0,'rgba(0,0,0,.45)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,220);
-    g=x.createLinearGradient(0,600,0,H);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.35,'rgba(0,0,0,.55)');g.addColorStop(.7,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,.92)');x.fillStyle=g;x.fillRect(0,600,W,H-600);
-    x.fillStyle='#fff';x.font='700 28px '+F;x.fillText('오늘의 핫이슈 | @densing703',L,88);
-    const fit=nmFitText(x,txt,W-2*L,i===0?120:108,64,i===0?2:3),lh=Math.round(fit.size*1.18);
-    let bottom=H-62;
-    if(credit){x.fillStyle='rgba(255,255,255,.6)';x.font='600 26px '+F;x.fillText(credit,L+4,bottom);bottom-=58;}
-    if(i===0){x.fillStyle='#fff';x.font='700 38px '+F;x.fillText('넘겨서 자세히 보기 →',L+4,bottom);bottom-=56;x.fillStyle='#FFD400';x.fillRect(L,bottom,W-2*L,10);bottom-=40;}
-    if(i===2){x.fillStyle='#FFD400';x.font='700 38px '+F;x.fillText('팔로우하고 핫이슈 먼저 보기',L+4,bottom);bottom-=66;}
+    const bg=list.length?list[i%list.length]:null,meta=bg?bg.meta:null;
+    x.fillStyle='#16161a';x.fillRect(0,0,W,H);
+    if(bg)nmDrawCover(x,bg.img,W,H);
+    let g=x.createLinearGradient(0,0,0,240);g.addColorStop(0,'rgba(0,0,0,.55)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,240);
+    g=x.createLinearGradient(0,560,0,H);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.35,'rgba(0,0,0,.5)');g.addColorStop(.7,'rgba(0,0,0,.84)');g.addColorStop(1,'rgba(0,0,0,.93)');x.fillStyle=g;x.fillRect(0,560,W,H-560);
+    // 머리글: 분야 배지 + 계정, 오른쪽 날짜·쪽수
+    x.font='800 30px '+F;const hw=x.measureText(field).width;
+    x.fillStyle=AC;x.beginPath();x.roundRect?x.roundRect(L,52,hw+36,50,25):x.rect(L,52,hw+36,50);x.fill();
+    x.fillStyle='#111';x.fillText(field,L+18,88);
+    x.fillStyle='#fff';x.font='700 28px '+F;x.shadowColor='rgba(0,0,0,.5)';x.shadowBlur=8;
+    x.fillText(FD.head+' | @densing703',L+hw+56,88);
+    x.textAlign='right';x.font='700 28px '+F;x.fillText(date+'  '+(i+1)+'/3',W-L,88);x.textAlign='left';x.shadowBlur=0;
+    // 아래 글자
+    const fit=nmFitText(x,txt,W-2*L,i===0?112:96,i===0?66:60,i===0?3:4),lh=Math.round(fit.size*1.2);
+    let bottom=H-58;
+    const cr=meta?('사진='+(meta.artist||'').replace(/<[^>]+>/g,'').slice(0,40)+(meta.license?' ('+meta.license+')':'')+' / Wikimedia Commons'):'';
+    if(cr){x.fillStyle='rgba(255,255,255,.62)';x.font='600 24px '+F;x.fillText(cr.slice(0,70),L+4,bottom);bottom-=56;}
+    if(i===0){x.fillStyle='#fff';x.font='700 36px '+F;x.fillText('넘겨서 자세히 보기 →',L+4,bottom);bottom-=58;}
+    if(i===2){x.fillStyle=AC;x.font='700 36px '+F;x.fillText('팔로우하고 핫이슈 먼저 보기',L+4,bottom);bottom-=62;}
     const textTop=bottom-lh*fit.lines.length;
-    x.fillStyle='#fff';x.font='800 '+fit.size+'px '+F;x.shadowColor='rgba(0,0,0,.45)';x.shadowBlur=12;
-    fit.lines.forEach((ln,k)=>x.fillText(ln,L,textTop+lh*(k+1)-Math.round(fit.size*0.22)));x.shadowBlur=0;
-    x.font='800 44px '+F;const tw=x.measureText(tags[i]).width,ty=textTop-96;
-    x.fillStyle='#FFD400';x.fillRect(L,ty,tw+56,78);x.fillStyle='#000';x.fillText(tags[i],L+28,ty+56);
-    // 글자 수에 맞춘 릴스 노출 시간: 기본 2.5초 + 글자당 0.18초 (3.5~7초)
-    const chars=fit.lines.join('').replace(/\s/g,'').length+tags[i].length+(i===2?6:i===0?4:0);
-    return {title:(i+1)+'_'+['표지','핵심','반응'][i],canvas:c,readSec:Math.min(7,Math.max(3.5,+(2.5+chars*0.18).toFixed(1)))};
+    x.fillStyle='#fff';x.font='800 '+fit.size+'px '+F;x.shadowColor='rgba(0,0,0,.55)';x.shadowBlur=14;
+    fit.lines.forEach((ln,k)=>{if(i===0&&k===0){x.fillStyle=AC;}else x.fillStyle='#fff';x.fillText(ln,L,textTop+lh*(k+1)-Math.round(fit.size*0.22));});x.shadowBlur=0;
+    let barY=textTop-34;
+    if(showTags){x.font='800 44px '+F;const tagText=tagWords[i],tw=x.measureText(tagText).width,ty=textTop-96;x.fillStyle=AC;x.fillRect(L,ty,tw+56,78);x.fillStyle='#000';x.fillText(tagText,L+28,ty+56);}
+    else{x.fillStyle=AC;x.fillRect(L,barY,i===0?140:90,10);}
+    // 릴스 노출 시간: 표지 3초, 2·3장은 글자 수에 맞춰 4~6초
+    const chars=fit.lines.join('').replace(/\s/g,'').length;
+    const sec=i===0?3:Math.min(6,Math.max(4,+(2.5+chars*0.06).toFixed(1)));
+    return {title:(i+1)+'_'+['표지','핵심','마무리'][i],canvas:c,readSec:sec,meta};
   });
 }
 </script>
@@ -1059,14 +1136,18 @@ async function verify(dev,code){try{const k=await crypto.subtle.importKey('jwk',
 /* ===== 인스타 바로 올리기 (카드 3장 + 무음 릴스) ===== */
 function nmCaption(){
   const L=window.nmLast; if(!L) return '';
-  const it=L.item, m=L.bgMeta;
+  const it=L.item, field=L.field||'연예', FD=(typeof NM_FIELD!=='undefined'&&NM_FIELD[field])||{tags:['#오늘의핫이슈','#핫이슈']};
   const body=splitSentences(safeText(it.content||'')).join('\n\n');
-  const name=(m&&m.matchedName)||'';
-  const tags=['#연예뉴스','#오늘의핫이슈','#핫이슈'];
-  const nm=(L.person||'').replace(/\s/g,''); if(nm) tags.unshift('#'+nm);
-  return safeText(it.title)+'\n\n'+body+'\n\n'+
-    '📰 참고: '+(domainOf(it.link)||it.link||'')+' 보도\n'+
-    (m?'📷 사진: '+(m.artist||'')+' / Wikimedia Commons ('+(m.license||'')+') - '+(m.title||'').replace(/\.[a-z]+$/i,''):'')+'\n\n'+tags.join(' ');
+  const tags=FD.tags.slice();
+  const nm=(L.person||'').replace(/\s/g,''); if(nm&&/^[가-힣A-Za-z0-9]{2,12}$/.test(nm)) tags.unshift('#'+nm);
+  const metas=(L.metas&&L.metas.length?L.metas:(L.bgMeta?[L.bgMeta]:[]));
+  const seen=new Set(),uniq=metas.filter(m=>m&&!seen.has(m.title)&&seen.add(m.title));
+  const num=['①','②','③','④','⑤'];
+  const photo=uniq.length===1?'📷 사진: '+(uniq[0].artist||'')+' ('+(uniq[0].license||'')+') / Wikimedia Commons':
+    uniq.map((m,k)=>num[k]+' '+(m.artist||'')+' ('+(m.license||'')+')').join('\n').replace(/^/,'📷 사진 (Wikimedia Commons)\n');
+  return nmTitle(it.title)+'\n\n'+body+'\n\n'+
+    '📰 참고: '+(domainOf(it.link)||it.link||'')+' 보도\n'+(uniq.length?photo+'\n':'')+
+    '\n🔔 팔로우하면 매일 이슈를 먼저 받아보실 수 있어요\n\n'+tags.join(' ');
 }
 async function nmSaveForIG(){
   try{
