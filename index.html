@@ -1181,10 +1181,10 @@ function nmAutoMood(){
   if(has(/임영웅|영탁|이찬원|송가인|장윤정|박서진|트로트|트롯|가요무대|미스터|미스트롯|나훈아|조용필|진성|김호중|정동원|홍진영/))return Math.random()<.5?'retro':'warm';
   if(f!=='연예')return has(/기부|봉사|선행|구조|미담|축제|개장|개통|무료|지원/)?'inspire':'news';
   if(has(/결혼|웨딩|열애|축하|생일|득남|득녀|출산|부부|신혼|커플|데이트/))return Math.random()<.5?'warm':'jazz';
+  if(has(/드라마|영화|배우|캐스팅|주연|시리즈|넷플릭스|티빙|디즈니|쿠팡플레이|시사회|개봉|제작발표회|제작보고회|작가|감독/))return Math.random()<.6?'inspire':'calm';
   if(has(/컴백|신곡|발매|무대|콘서트|챌린지|1위|차트|뮤비|댄스|월드투어|팬미팅|빌보드/))return 'bright';
   if(has(/기부|선행|수상|대상|감동|극복|도전|첫|데뷔|성공|시청률|최고/))return 'inspire';
-  if(has(/예능|웃음|폭소|반전|입담|케미|여행|맛집|일상|근황|카페/))return Math.random()<.5?'jazz':'bright';
-  if(has(/드라마|영화|배우|캐스팅|출연|주연|시사회|개봉/))return Math.random()<.5?'inspire':'calm';
+  if(has(/예능|웃음|폭소|반전|입담|여행|맛집|일상|근황|카페/))return Math.random()<.5?'jazz':'bright';
   return ['calm','warm','jazz'][Math.floor(Math.random()*3)];
 }
 function nmLoudGain(buf,off,dur){ // 곡마다 소리 크기를 비슷하게 맞춤
