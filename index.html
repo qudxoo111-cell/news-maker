@@ -1175,12 +1175,13 @@ const NM_BGM={
 const NM_MOOD_NAME={auto:'자동(기사 분위기)',bright:'신나는 팝',emo:'감성 피아노',inspire:'희망·감동',warm:'따뜻한 어쿠스틱',jazz:'카페 재즈',retro:'레트로·트로트풍',news:'뉴스',calm:'잔잔한'};
 function nmAutoMood(){
   const L=window.nmLast||{},it=L.item||{},f=L.field||'연예';
-  const t=[it.title,it.description,it.body,($('cardCopy')||{}).value].filter(Boolean).join(' ');
+  const t=[it.title,it.description,it.body,it.content,($('cardCopy')||{}).value].filter(Boolean).join(' ');
   const has=re=>re.test(t);
-  if(has(/별세|추모|눈물|투병|그리움|이별|아픔|오열|먹먹|어머니|아버지|모친|부친|故/))return 'emo';
+  if(has(/별세|추모|눈물|투병|그리움|이별|아픔|오열|먹먹|모친상|부친상|故/))return 'emo';
   if(has(/임영웅|영탁|이찬원|송가인|장윤정|박서진|트로트|트롯|가요무대|미스터|미스트롯|나훈아|조용필|진성|김호중|정동원|홍진영/))return Math.random()<.5?'retro':'warm';
   if(f!=='연예')return has(/기부|봉사|선행|구조|미담|축제|개장|개통|무료|지원/)?'inspire':'news';
   if(has(/결혼|웨딩|열애|축하|생일|득남|득녀|출산|부부|신혼|커플|데이트/))return Math.random()<.5?'warm':'jazz';
+  if(has(/예능|비서진|놀면 뭐하니|놀뭐|나 혼자 산다|나혼산|런닝맨|유퀴즈|유 퀴즈|살림남|편스토랑|아는 형님|미운 우리 새끼|미우새|전지적 참견|라디오스타|불후의 명곡|1박 2일|신발벗고|동상이몽|자유부인/))return Math.random()<.5?'jazz':'bright';
   if(has(/드라마|영화|배우|캐스팅|주연|시리즈|넷플릭스|티빙|디즈니|쿠팡플레이|시사회|개봉|제작발표회|제작보고회|작가|감독/))return Math.random()<.6?'inspire':'calm';
   if(has(/컴백|신곡|발매|무대|콘서트|챌린지|1위|차트|뮤비|댄스|월드투어|팬미팅|빌보드/))return 'bright';
   if(has(/기부|선행|수상|대상|감동|극복|도전|첫|데뷔|성공|시청률|최고/))return 'inspire';
