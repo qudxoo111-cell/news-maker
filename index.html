@@ -944,6 +944,7 @@ updateCounts();
 <script>
 /* ===== 뉴스 스타일 카드 (Canva 템플릿 느낌: 사진 전면 + 아래 그라데이션 + 노란 태그 + 큰 글씨 2줄) ===== */
 function nmWrapK(ctx,text,maxW){const out=[];for(const para of String(text).split('/')){let line='';for(const ch of para.trim()){const t=line+ch;
+  if(/[.,!?…'"”’)\]·]/.test(ch)&&line&&ctx.measureText(t).width<=maxW*1.06){line=t;continue;} // 마침표·따옴표 등은 앞줄에 붙임(혼자 다음 줄로 안 감)
   if(ctx.measureText(t).width>maxW&&line){const sp=line.lastIndexOf(' ');if(sp>line.length*0.5){out.push(line.slice(0,sp));line=line.slice(sp+1)+ch;}else{out.push(line);line=ch;}}else line=t;}if(line)out.push(line);}return out;}
 function nmFitText(ctx,text,maxW,start,min,maxLines){let size=start,lines;
   for(;size>=min;size-=4){ctx.font='800 '+size+'px "Malgun Gothic","맑은 고딕",sans-serif';lines=nmWrapK(ctx,text,maxW);if(lines.length<=maxLines)return{size,lines};}
